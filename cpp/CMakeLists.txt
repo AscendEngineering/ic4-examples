@@ -29,6 +29,7 @@ add_subdirectory( image-acquisition/measure-fps )
 find_package( OpenCV CONFIG )
 if( OpenCV_FOUND )
 	add_subdirectory( thirdparty-integration/imagebuffer-opencv-snap )
+	add_subdirectory( thirdparty-integration/imagebuffer-opencv-queue )
 endif()
 
 
