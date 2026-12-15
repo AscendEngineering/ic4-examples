@@ -91,66 +91,92 @@ private:
 
 void imagebuffer_opencv_stream()
 {
-	// Let the user select a device
+	bool device_found = false;
+	std::string _serial_num = "12620325";
+	//std::string _serial_num = "31620558";
 	auto devices = ic4::DeviceEnum::enumDevices();
-	auto it = ic4_examples::console::select_from_list(devices);
-	if (it == devices.end())
-		return;
+	ic4::Grabber grabber;
+	// auto it = ic4_examples::console::select_from_list(devices);
+	// if (it == devices.end())
+	// 	return;
+	for(size_t i = 0; i < devices.size(); ++i) {
+		auto model_name           = devices[i].modelName();
+		auto serial               = devices[i].serial();;
+		auto itf                  = devices[i].getInterface();
+		auto transport_layer_name = itf.transportLayerName();
+		std::cout << "[" << i << "] ";
+						std::cout << model_name << " (" << serial << ", " << transport_layer_name << ")";
+						std::cout << std::endl;
+		if(serial.compare(_serial_num)) {
+			// Create a new Grabber and open the user-selected device
+			grabber.deviceOpen(serial);
+			device_found = true;
+
+		}
+	}
+	// Let the user select a device
+	//auto devices = ic4::DeviceEnum::enumDevices();
+	//auto it = ic4_examples::console::select_from_list(devices);
+	//if (it == devices.end())
+	//	return;
 
 	// Create a new Grabber and open the user-selected device
-	ic4::Grabber grabber;
-	grabber.deviceOpen(*it);
+	//ic4::Grabber grabber;
+	//grabber.deviceOpen(*it);
+	if(device_found) {
+		// Set resolution to 1920x1080
+		grabber.devicePropertyMap().setValue(ic4::PropId::Width, 1920);
+		grabber.devicePropertyMap().setValue(ic4::PropId::Height, 1080);
 
-	// Set resolution to 1920x1080
-	grabber.devicePropertyMap().setValue(ic4::PropId::Width, 1920);
-	grabber.devicePropertyMap().setValue(ic4::PropId::Height, 1080);
+		// Set the origin of the ROI to the top-left corner of the sensor
+		grabber.devicePropertyMap().setValue(ic4::PropId::OffsetAutoCenter, "Off");
+		grabber.devicePropertyMap().setValue(ic4::PropId::OffsetX, 0);
+		grabber.devicePropertyMap().setValue(ic4::PropId::OffsetY, 0);
 
-	// Set the origin of the ROI to the top-left corner of the sensor
-	grabber.devicePropertyMap().setValue(ic4::PropId::OffsetAutoCenter, "Off");
-	grabber.devicePropertyMap().setValue(ic4::PropId::OffsetX, 0);
-	grabber.devicePropertyMap().setValue(ic4::PropId::OffsetY, 0);
+		// Configure the exposure time to 5ms (5000us)
+		grabber.devicePropertyMap().setValue(ic4::PropId::ExposureAuto, "On");
+		//grabber.devicePropertyMap().setValue(ic4::PropId::ExposureTime, 5000.0);
 
-	// Configure the exposure time to 5ms (5000us)
-	grabber.devicePropertyMap().setValue(ic4::PropId::ExposureAuto, "On");
-	//grabber.devicePropertyMap().setValue(ic4::PropId::ExposureTime, 5000.0);
+		// Enable GainAuto
+		grabber.devicePropertyMap().setValue(ic4::PropId::GainAuto, "Continuous");
 
-	// Enable GainAuto
-	grabber.devicePropertyMap().setValue(ic4::PropId::GainAuto, "Continuous");
+		// The display window is created, used and destroyed on the sink's
+		// callback thread, since OpenCV GUI functions are not thread-safe.
+		// The window therefore must not be touched from the main thread here.
+		cv::namedWindow(DISPLAY_WINDOW_NAME);
 
-	// The display window is created, used and destroyed on the sink's
-	// callback thread, since OpenCV GUI functions are not thread-safe.
-	// The window therefore must not be touched from the main thread here.
-	cv::namedWindow(DISPLAY_WINDOW_NAME);
+		OpenCVQueueSinkListener listener;
 
-	OpenCVQueueSinkListener listener;
+		// Create a queue sink that delivers the image data in SINK_PIXEL_FORMAT
+		auto sink = ic4::QueueSink::create(listener, SINK_PIXEL_FORMAT);
+		if (!sink)
+		{
+			std::cerr << "Failed to create queue sink" << std::endl;
+			return;
+		}
 
-	// Create a queue sink that delivers the image data in SINK_PIXEL_FORMAT
-	auto sink = ic4::QueueSink::create(listener, SINK_PIXEL_FORMAT);
-	if (!sink)
-	{
-		std::cerr << "Failed to create queue sink" << std::endl;
-		return;
+		if (!grabber.streamSetup(sink))
+		{
+			std::cerr << "Failed to setup stream" << std::endl;
+			return;
+		}
+
+		std::cout << "Stream running. Press ESC in the display window to stop." << std::endl;
+
+		// The main thread just waits until the user quits from the sink callback.
+		// Note: do not call cv::waitKey() here -- it belongs to the callback thread.
+		while (!listener.quitRequested())
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+
+		// Stop the stream; this triggers sinkDisconnected() on the listener.
+		grabber.streamStop();
+
+		cv::destroyAllWindows();
+		
 	}
 
-	if (!grabber.streamSetup(sink))
-	{
-		std::cerr << "Failed to setup stream" << std::endl;
-		return;
-	}
-
-	std::cout << "Stream running. Press ESC in the display window to stop." << std::endl;
-
-	// The main thread just waits until the user quits from the sink callback.
-	// Note: do not call cv::waitKey() here -- it belongs to the callback thread.
-	while (!listener.quitRequested())
-	{
-		std::this_thread::sleep_for(std::chrono::milliseconds(10));
-	}
-
-	// Stop the stream; this triggers sinkDisconnected() on the listener.
-	grabber.streamStop();
-
-	cv::destroyAllWindows();
 }
 
 int main()
