@@ -1,9 +1,9 @@
-
+#include <opencv2/opencv.hpp>
 #include <opencv2/core.hpp>
 #include <opencv2/imgproc/imgproc.hpp>
 
 #include <rclcpp/rclcpp.hpp>
-#include <cv_bridge/cv_bridge.hpp>
+#include <cv_bridge/cv_bridge.h>
 #include <sensor_msgs/msg/image.hpp>
 #include <std_msgs/msg/header.hpp>
 
@@ -37,7 +37,7 @@ static const std::chrono::milliseconds PUBLISH_INTERVAL{ 33 };
 // In contrast to a SnapSink, whose snap()/snapSingle() calls block the calling
 // thread and drop frames, a QueueSink continuously fills a ring of buffers
 // while the stream is running. The listener's framesQueued() callback is
-// invoked on a dedicated sink thread whenever filled buffers are waiting in
+// invoked on a /dedicated sink thread whenever filled buffers are waiting in
 // the sink's output queue, so frames are pulled as soon as they arrive.
 //
 // framesQueued() runs on the sink's internal thread, while the ROS executor
@@ -46,10 +46,10 @@ static const std::chrono::milliseconds PUBLISH_INTERVAL{ 33 };
 class OpenCVQueueSinkListener : public ic4::QueueSinkListener
 {
 public:
-	explicit OpenCVQueueSinkListener(std::string encoding)
-		: _encoding(std::move(encoding))
-	{
-	}
+	//explicit OpenCVQueueSinkListener(std::string encoding)
+	//	: _encoding(std::move(encoding))
+	//{
+	//}
 
 	bool sinkConnected(ic4::QueueSink& sink, const ic4::ImageType& imageType, size_t min_buffers_required) override
 	{
@@ -136,7 +136,7 @@ public:
 
 		_pub_img = create_publisher<sensor_msgs::msg::Image>(_image_topic, 10);
 
-		_listener = std::make_shared<OpenCVQueueSinkListener>(_image_encoding);
+		_listener = std::make_shared<OpenCVQueueSinkListener>();
 
 		if (!device_setup())
 		{
@@ -193,18 +193,13 @@ private:
 	// The grabber, the sink and the listener must outlive the stream.
 	std::shared_ptr<OpenCVQueueSinkListener> _listener;
 	ic4::Grabber _grabber;
-	ic4::QueueSink _sink;
+	std::shared_ptr<ic4::QueueSink> _sink;
 	std::atomic<bool> _streaming{ false };
 };
 
 bool Ic4ImageNode::device_setup()
 {
 	auto devices = ic4::DeviceEnum::enumDevices();
-	if (devices.isFake())
-	{
-		RCLCPP_ERROR(this->get_logger(), "Enumerating devices failed");
-		return false;
-	}
 
 	if (devices.size() == 0)
 	{
@@ -251,9 +246,9 @@ bool Ic4ImageNode::device_setup()
 	_grabber.devicePropertyMap().setValue(ic4::PropId::OffsetX, 0);
 	_grabber.devicePropertyMap().setValue(ic4::PropId::OffsetY, 0);
 
-	_grabber.devicePropertyMap().setValue(ic4::PropId::ExposureAuto, _exposure_auto);
+	_grabber.devicePropertyMap().setValue(ic4::PropId::ExposureAuto, _exposure_auto.c_str());
 
-	_grabber.devicePropertyMap().setValue(ic4::PropId::GainAuto, _gain_auto);
+	_grabber.devicePropertyMap().setValue(ic4::PropId::GainAuto, _gain_auto.c_str());
 
 	return true;
 }
@@ -262,15 +257,13 @@ bool Ic4ImageNode::imagebuffer_opencv_stream()
 {
 	// Create a queue sink that delivers the image data in the pixel format
 	// matching the configured image encoding.
-	auto sink = ic4::QueueSink::create(*_listener, pixel_format_from_encoding(_image_encoding));
-	if (!sink)
+	_sink = ic4::QueueSink::create(_listener, DEFAULT_SINK_PIXEL_FORMAT);
+	if (_sink == nullptr)
 	{
 		RCLCPP_ERROR(this->get_logger(), "Failed to create queue sink");
 		return false;
 	}
 
-	// The sink must outlive the stream setup, so keep it in a member.
-	_sink = sink;
 
 	// This triggers sinkConnected() on the listener.
 	if (!_grabber.streamSetup(_sink))
@@ -303,7 +296,7 @@ void Ic4ImageNode::publish_img()
 	header.stamp = this->get_clock()->now();
 	header.frame_id = _frame_id;
 
-	cv_bridge::CvImage cv_image(header, _listener->encoding(), frame);
+	cv_bridge::CvImage cv_image(header, _image_encoding, frame);
 	_pub_img->publish(*cv_image.toImageMsg());
 }
 
