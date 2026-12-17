@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>imagebuffer-opencv-queue</name>
+  <version>0.0.1</version>
+  <description>IC4 library conversion of opencv mat to ROS2 image_msg.</description>
+
+  <maintainer email="brahim@ascendengineer.com">Andrew Brahim</maintainer>
+  <license>property of Matternet</license>
+ 
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>opencv2</depend>
+  <depend>cv_bridge</depend>
+  <depend>image_common</depend>
+  <depend>camera_info_manager</depend>
+  <depend>rclcpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
