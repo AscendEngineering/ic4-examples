@@ -27,6 +27,8 @@
 //
 // The actual sink pixel format is looked up from the `image_encoding`
 // parameter at node construction time; see pixel_format_from_encoding().
+
+//TODO: add camera_info pub via camera_info_managers
 static const ic4::PixelFormat DEFAULT_SINK_PIXEL_FORMAT = ic4::PixelFormat::Mono8;
 
 // Publish interval, ~30 Hz.
@@ -190,7 +192,7 @@ private:
 	rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr _pub_img;
 	rclcpp::TimerBase::SharedPtr _timer;
 
-	// The grabber, the sink and the listener must outlive the stream.
+	// Make grabber, the sink and the listener methods persistent.
 	std::shared_ptr<OpenCVQueueSinkListener> _listener;
 	ic4::Grabber _grabber;
 	std::shared_ptr<ic4::QueueSink> _sink;
@@ -257,7 +259,7 @@ bool Ic4ImageNode::imagebuffer_opencv_stream()
 {
 	// Create a queue sink that delivers the image data in the pixel format
 	// matching the configured image encoding.
-	_sink = ic4::QueueSink::create(_listener, DEFAULT_SINK_PIXEL_FORMAT);
+	_sink = ic4::QueueSink::create(_listener, pixel_format_from_encoding(_image_encoding));
 	if (_sink == nullptr)
 	{
 		RCLCPP_ERROR(this->get_logger(), "Failed to create queue sink");
