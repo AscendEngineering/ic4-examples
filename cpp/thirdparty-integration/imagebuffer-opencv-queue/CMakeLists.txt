@@ -6,6 +6,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(cv_bridge REQUIRED)
+find_package(camera_info_manager REQUIRED)
 find_package( OpenCV REQUIRED )
 find_package( ic4 CONFIG REQUIRED )
 
@@ -24,6 +25,7 @@ target_link_libraries( ${PROJECT_NAME}
 	rclcpp::rclcpp
 	sensor_msgs::sensor_msgs
 	cv_bridge::cv_bridge
+	camera_info_manager::camera_info_manager
 )
 
 # Jazzy requires C++17 (rclcpp, cv_bridge).

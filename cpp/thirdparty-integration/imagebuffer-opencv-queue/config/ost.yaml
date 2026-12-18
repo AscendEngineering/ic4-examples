@@ -1,6 +1,6 @@
 image_width: 2048
 image_height: 1536
-camera_name: narrow_stereo
+camera_name: imx900/mono
 camera_matrix:
   rows: 3
   cols: 3
@@ -21,6 +21,6 @@ rectification_matrix:
 projection_matrix:
   rows: 3
   cols: 4
-  data: [ 699.16199,    0.     , 1044.79894,    0.     ,
-            0.     ,  838.85852,  803.87752,    0.     ,
+  data: [ 1015.13169,    0.     , 1050.22638,    0.     ,
+            0.     , 1012.35552,  793.54217,    0.     ,
             0.     ,    0.     ,    1.     ,    0.     ]

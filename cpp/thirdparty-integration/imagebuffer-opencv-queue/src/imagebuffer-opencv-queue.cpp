@@ -5,7 +5,9 @@
 #include <rclcpp/rclcpp.hpp>
 #include <cv_bridge/cv_bridge.h>
 #include <sensor_msgs/msg/image.hpp>
+#include <sensor_msgs/msg/camera_info.hpp>
 #include <std_msgs/msg/header.hpp>
+#include <camera_info_manager/camera_info_manager.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -27,8 +29,6 @@
 //
 // The actual sink pixel format is looked up from the `image_encoding`
 // parameter at node construction time; see pixel_format_from_encoding().
-
-//TODO: add camera_info pub via camera_info_managers
 static const ic4::PixelFormat DEFAULT_SINK_PIXEL_FORMAT = ic4::PixelFormat::Mono8;
 
 // Publish interval, ~30 Hz.
@@ -39,7 +39,7 @@ static const std::chrono::milliseconds PUBLISH_INTERVAL{ 33 };
 // In contrast to a SnapSink, whose snap()/snapSingle() calls block the calling
 // thread and drop frames, a QueueSink continuously fills a ring of buffers
 // while the stream is running. The listener's framesQueued() callback is
-// invoked on a /dedicated sink thread whenever filled buffers are waiting in
+// invoked on a dedicated sink thread whenever filled buffers are waiting in
 // the sink's output queue, so frames are pulled as soon as they arrive.
 //
 // framesQueued() runs on the sink's internal thread, while the ROS executor
@@ -130,13 +130,40 @@ public:
 		_image_topic = this->declare_parameter("image_topic", "/image_raw");
 		_serial_num = this->declare_parameter("device_serial", "12620325");
 		_image_encoding = this->declare_parameter("image_encoding", "mono8");
-		_image_width = this->declare_parameter("image_width", 1920);
-		_image_height = this->declare_parameter("image_height", 1080);
+		_image_width = this->declare_parameter("image_width", 2048);
+		_image_height = this->declare_parameter("image_height", 1536);
 		_exposure_auto = this->declare_parameter("exposure_auto", "On");
 		_gain_auto = this->declare_parameter("gain_auto", "Continuous");
 		_frame_id = this->declare_parameter("frame_id", "camera");
+		_calibration_file = this->declare_parameter("calibration_file", "");
 
 		_pub_img = create_publisher<sensor_msgs::msg::Image>(_image_topic, 10);
+
+		// Load the calibration for this camera and create the camera_info
+		// publisher. The manager requires the camera_name in the YAML file
+		// to match the name given here.
+		if (_calibration_file.empty())
+		{
+			RCLCPP_ERROR(this->get_logger(),
+				"No camera calibration: set the 'calibration_file' parameter, camera_info not published");
+		}
+		else
+		{
+			camera_info_manager::CameraInfoManager cinfo(this, "imx900", _calibration_file);
+			if (cinfo.loadCameraInfo(_calibration_file))
+			{
+				_info = cinfo.getCameraInfo();
+				_calibration_loaded = true;
+			}
+			else
+			{
+				RCLCPP_ERROR(this->get_logger(), "Failed to load camera calibration from '%s'",
+					_calibration_file.c_str());
+			}
+		}
+
+		_pub_cam_info =
+			create_publisher<sensor_msgs::msg::CameraInfo>(_image_topic + "/camera_info", 1);
 
 		_listener = std::make_shared<OpenCVQueueSinkListener>();
 
@@ -180,23 +207,31 @@ private:
 		return DEFAULT_SINK_PIXEL_FORMAT;
 	}
 
-	int _image_width{ 1920 };
-	int _image_height{ 1080 };
+	int _image_width{ 2048 };
+	int _image_height{ 1536 };
 	std::string _exposure_auto;
 	std::string _serial_num;
 	std::string _image_encoding;
 	std::string _image_topic;
 	std::string _gain_auto;
 	std::string _frame_id;
+	std::string _calibration_file;
 
+	// Image and camera info publishers.
 	rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr _pub_img;
-	rclcpp::TimerBase::SharedPtr _timer;
+	rclcpp::Publisher<sensor_msgs::msg::CameraInfo>::SharedPtr _pub_cam_info;
 
-	// Make grabber, the sink and the listener methods persistent.
+	// The grabber, the sink and the listener must outlive the stream.
 	std::shared_ptr<OpenCVQueueSinkListener> _listener;
 	ic4::Grabber _grabber;
 	std::shared_ptr<ic4::QueueSink> _sink;
 	std::atomic<bool> _streaming{ false };
+
+	// Camera info: loaded once at startup, re-stamped at publish time.
+	sensor_msgs::msg::CameraInfo _info;
+	bool _calibration_loaded{ false };
+
+	rclcpp::TimerBase::SharedPtr _timer;
 };
 
 bool Ic4ImageNode::device_setup()
@@ -239,9 +274,17 @@ bool Ic4ImageNode::device_setup()
 		return false;
 	}
 
-	// Set the configured resolution (defaults to 1920x1080).
-	_grabber.devicePropertyMap().setValue(ic4::PropId::Width, _image_width);
-	_grabber.devicePropertyMap().setValue(ic4::PropId::Height, _image_height);
+	// Set the desired resolution
+	if (!_grabber.devicePropertyMap().setValue(ic4::PropId::Width, _image_width) ||
+		!_grabber.devicePropertyMap().setValue(ic4::PropId::Height, _image_height))
+	{
+		RCLCPP_WARN(this->get_logger(),
+			"Width/Height setting rejected: device stays at %dx%d (requested %dx%d). "
+			"Calibration must match the actual streamed resolution.",
+			_grabber.devicePropertyMap().getValueInt(ic4::PropId::Width),
+			_grabber.devicePropertyMap().getValueInt(ic4::PropId::Height),
+			_image_width, _image_height);
+	}
 
 	// Set the origin of the ROI to the top-left corner of the sensor.
 	_grabber.devicePropertyMap().setValue(ic4::PropId::OffsetAutoCenter, "Off");
@@ -265,7 +308,6 @@ bool Ic4ImageNode::imagebuffer_opencv_stream()
 		RCLCPP_ERROR(this->get_logger(), "Failed to create queue sink");
 		return false;
 	}
-
 
 	// This triggers sinkConnected() on the listener.
 	if (!_grabber.streamSetup(_sink))
@@ -300,6 +342,14 @@ void Ic4ImageNode::publish_img()
 
 	cv_bridge::CvImage cv_image(header, _image_encoding, frame);
 	_pub_img->publish(*cv_image.toImageMsg());
+
+	if (_calibration_loaded)
+	{
+		// Same stamp as the image: TimeSynchronizer-style consumers (e.g. the
+		// apriltag node) match images and camera_info on exact timestamps.
+		_info.header = header;
+		_pub_cam_info->publish(_info);
+	}
 }
 
 int main(int argc, char** argv)
