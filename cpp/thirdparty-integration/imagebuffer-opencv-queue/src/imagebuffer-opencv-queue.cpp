@@ -149,7 +149,8 @@ public:
 		}
 		else
 		{
-			camera_info_manager::CameraInfoManager cinfo(this, "imx900", _calibration_file);
+			std::string cinfo_name = (std::string)"imx900" + (std::string)"/" + _image_encoding;
+			camera_info_manager::CameraInfoManager cinfo(this, cinfo_name, _calibration_file);
 			if (cinfo.loadCameraInfo(_calibration_file))
 			{
 				_info = cinfo.getCameraInfo();
@@ -281,8 +282,8 @@ bool Ic4ImageNode::device_setup()
 		RCLCPP_WARN(this->get_logger(),
 			"Width/Height setting rejected: device stays at %dx%d (requested %dx%d). "
 			"Calibration must match the actual streamed resolution.",
-			_grabber.devicePropertyMap().getValueInt(ic4::PropId::Width),
-			_grabber.devicePropertyMap().getValueInt(ic4::PropId::Height),
+			_grabber.devicePropertyMap().getValueInt64(ic4::PropId::Width),
+			_grabber.devicePropertyMap().getValueInt64(ic4::PropId::Height),
 			_image_width, _image_height);
 	}
 

@@ -1,6 +1,6 @@
 image_width: 2048
 image_height: 1536
-camera_name: imx900/mono
+camera_name: imx900/mono8
 camera_matrix:
   rows: 3
   cols: 3
